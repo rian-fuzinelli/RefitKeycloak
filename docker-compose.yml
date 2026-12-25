@@ -1,11 +1,13 @@
-version: '3.8'
-
 services:
   keycloak:
-    image: quay.io/keycloak/keycloak:latest
-    command: start-dev
+    image: quay.io/keycloak/keycloak:26.8.4
+    command: start-dev --import-realm
     environment:
-      KEYCLOAK_ADMIN: admin
-      KEYCLOAK_ADMIN_PASSWORD: admin
+      # Local development only. The port is not reachable from other machines.
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD in .env (see .env.example)}
+      API_CLIENT_SECRET: ${API_CLIENT_SECRET:?Set API_CLIENT_SECRET in .env (see .env.example)}
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"

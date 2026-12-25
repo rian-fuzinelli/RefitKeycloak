@@ -1,44 +1,43 @@
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.OpenApi;
 
 namespace RefitKeycloak.Api.Extensions;
 
 public static class SwaggerExtensions
 {
+    private const string Bearer = "Bearer";
+
     public static IServiceCollection AddSwaggerDocumentation(this IServiceCollection services)
     {
         services.AddEndpointsApiExplorer();
         services.AddSwaggerGen(options =>
         {
-            options.SwaggerDoc("v1", new OpenApiInfo
+            options.SwaggerDoc("v1", new OpenApiInfo { Title = "Refit-Keycloak API", Version = "v1" });
+            options.AddSecurityDefinition(Bearer, new OpenApiSecurityScheme
             {
-                Title = "Refit-Keycloak API",
-                Version = "v1"
+                Type = SecuritySchemeType.Http,
+                Scheme = "bearer",
+                BearerFormat = "JWT",
+                Description = "Access token issued by Keycloak.",
+            });
+            options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
+            {
+                [new OpenApiSecuritySchemeReference(Bearer, document)] = [],
             });
         });
-
-        services.AddSingleton<IStartupFilter, SwaggerStartupFilter>();
 
         return services;
     }
 
-    private sealed class SwaggerStartupFilter : IStartupFilter
+    /// <summary>Swagger UI at the root.</summary>
+    public static WebApplication UseSwaggerDocumentation(this WebApplication app)
     {
-        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next)
+        app.UseSwagger();
+        app.UseSwaggerUI(options =>
         {
-            return app =>
-            {
-                app.UseSwagger();
-                app.UseSwaggerUI(options =>
-                {
-                    options.SwaggerEndpoint("/swagger/v1/swagger.json", "Refit-Keycloak API v1");
-                    options.RoutePrefix = string.Empty;
-                });
+            options.SwaggerEndpoint("/swagger/v1/swagger.json", "Refit-Keycloak API v1");
+            options.RoutePrefix = string.Empty;
+        });
 
-                next(app);
-            };
-        }
+        return app;
     }
 }

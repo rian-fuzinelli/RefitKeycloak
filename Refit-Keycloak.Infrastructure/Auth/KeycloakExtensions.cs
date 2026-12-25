@@ -1,22 +1,29 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
 
 namespace RefitKeycloak.Infrastructure.Auth;
 
 public static class KeycloakExtensions
 {
-    public static IServiceCollection AddKeycloakAuthentication(
-        this IServiceCollection services,
-        IConfiguration configuration)
+    public static IServiceCollection AddKeycloakAuthentication(this IServiceCollection services)
     {
-        services
-            .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-            .AddJwtBearer(options =>
+        services.AddOptions<KeycloakOptions>()
+            .BindConfiguration(KeycloakOptions.Section)
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
+
+        services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+            .Configure<IOptions<KeycloakOptions>>((bearer, keycloak) =>
             {
-                options.Authority = configuration["Keycloak:Authority"];
-                options.Audience = configuration["Keycloak:Audience"];
-                options.RequireHttpsMetadata = false;
+                bearer.Authority = keycloak.Value.Authority;
+                bearer.Audience = keycloak.Value.Audience;
+                bearer.RequireHttpsMetadata = keycloak.Value.RequireHttpsMetadata;
+                bearer.MapInboundClaims = false; // Keep Keycloak's claim names (sub, azp, preferred_username).
+                bearer.TokenValidationParameters.ValidAlgorithms = [SecurityAlgorithms.RsaSha256];
             });
 
         return services;

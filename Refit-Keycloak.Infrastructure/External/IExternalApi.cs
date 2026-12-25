@@ -2,8 +2,8 @@ using Refit;
 
 namespace RefitKeycloak.Infrastructure.External;
 
-public interface IExternalApi
+internal interface IExternalApi
 {
     [Get("/posts")]
-    Task<List<PostDto>> GetPosts();
+    Task<List<PostDto>> GetPostsAsync(CancellationToken cancellationToken);
 }
