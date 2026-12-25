@@ -1,115 +1,108 @@
-# Refit + Keycloak with .NET 10
+# Refit + Keycloak
 
-A .NET 10 API with layered architecture, JWT authentication via Keycloak, and external HTTP integration via Refit.
+A small .NET 10 API that shows two integrations done with care: validating access tokens issued by Keycloak, and
+calling an external HTTP API through a typed Refit client.
+
+## Overview
+
+| Endpoint | Access | What it does |
+|---|---|---|
+| `GET /posts` | Public | Reads posts from [JSONPlaceholder](https://jsonplaceholder.typicode.com) through Refit |
+| `GET /secure` | Valid Keycloak token | Returns the subject and client of the token |
+| `GET /health` | Public | Liveness |
+| `GET /` | Public, Development only | Swagger UI |
 
 ## Architecture
 
-- `Refit-Keycloak.Domain`: domain entities and business rules
-- `Refit-Keycloak.Application`: use cases and application services
-- `Refit-Keycloak.Infrastructure`: external integrations (Refit and Keycloak)
-- `Refit-Keycloak.Api`: HTTP entry layer (Minimal API + Swagger)
-- `Refit-Keycloak.Tests`: unit tests
+| Project | Responsibility | References |
+|---|---|---|
+| `Refit-Keycloak.Domain` | The `Post` entity | None |
+| `Refit-Keycloak.Application` | The `IPostService` contract and the error it can raise | Domain |
+| `Refit-Keycloak.Infrastructure` | Refit client, its error translation, and token validation | Application |
+| `Refit-Keycloak.Api` | Endpoints, error responses and composition | Application, Infrastructure |
+| `Refit-Keycloak.Tests` | Tests over HTTP, against the whole API | Api |
 
-## Tech stack
+## Technology stack
 
-- .NET 10
-- ASP.NET Core Minimal API
-- Refit
-- Keycloak (JWT Bearer)
-- Swagger/OpenAPI (Swashbuckle)
-- xUnit + Moq
+.NET 10, ASP.NET Core Minimal APIs, Refit, Keycloak 26, Swashbuckle, xUnit and Testcontainers.
 
-## Prerequisites
+## Getting started
 
-- .NET 10 SDK installed
-- Docker and Docker Compose installed
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download) and Docker.
 
-## Startup guide
+1. Create `.env` and choose the two values in it:
 
-### 1) Start Keycloak
+   ```bash
+   cp .env.example .env
+   ```
 
-```bash
-docker-compose up -d
-```
+2. Start Keycloak. It imports the `dev` realm from [`keycloak/realm-dev.json`](keycloak/realm-dev.json), with the
+   `api-client` client already configured:
 
-Open `http://localhost:8080` and sign in with:
+   ```bash
+   docker compose up -d
+   ```
 
-- user: `admin`
-- password: `admin`
+3. Run the API and open <http://localhost:5201>:
 
-### 2) Configure realm and client in Keycloak
+   ```bash
+   dotnet run --project Refit-Keycloak.Api
+   ```
 
-1. Create realm `dev`
-2. Create client `api-client`
-3. To test tokens easily, configure the client as:
-   - Access Type: `Confidential`
-   - Service Accounts Enabled: `ON`
-4. Copy the `Client secret`
+### Calling the protected endpoint
 
-Note: the API expects the following values in `Refit-Keycloak.Api/appsettings.json`:
-
-- Authority: `http://localhost:8080/realms/dev`
-- Audience: `api-client`
-
-### 3) Restore packages
+Request a token with the client credentials flow, using the `API_CLIENT_SECRET` from your `.env`:
 
 ```bash
-dotnet restore RefitKeycloak.slnx
+curl http://localhost:8080/realms/dev/protocol/openid-connect/token \
+  -d grant_type=client_credentials -d client_id=api-client -d client_secret=<API_CLIENT_SECRET>
 ```
 
-### 4) Build the sln
+Then send the returned `access_token`:
 
 ```bash
-dotnet build RefitKeycloak.slnx
+curl http://localhost:5201/secure -H "Authorization: Bearer <access_token>"
 ```
 
-### 5) Run the API
+## Configuration
 
-```bash
-dotnet run --project Refit-Keycloak.Api
-```
+Settings come from `appsettings.json` or environment variables (`Section__Key`). The API does not start if a required
+one is missing.
 
-By default (launch profile), the API runs on `http://localhost:5201`.
+| Setting | Default | |
+|---|---|---|
+| `Keycloak__Authority` | Required | Realm URL. Tokens must have it as issuer |
+| `Keycloak__Audience` | Required | Value the token must carry in `aud` |
+| `Keycloak__RequireHttpsMetadata` | `true` | `false` only in Development, for the local Keycloak |
+| `ExternalApi__BaseUrl` | JSONPlaceholder | Base address of the Refit client |
+| `ExternalApi__Timeout` | `00:00:10` | Limit for each call |
 
-## Endpoints
-
-- `GET /` -> Swagger UI
-- `GET /swagger/v1/swagger.json` -> OpenAPI document
-- `GET /health` -> simple health check
-- `GET /posts` -> public endpoint (external data via Refit)
-- `GET /secure` -> JWT-protected endpoint (Keycloak)
-
-## Test the protected endpoint (`/secure`)
-
-### 1) Get a token from Keycloak (client credentials)
-
-Example with `curl`:
-
-```bash
-curl -X POST "http://localhost:8080/realms/dev/protocol/openid-connect/token" \
-  -H "Content-Type: application/x-www-form-urlencoded" \
-  -d "grant_type=client_credentials" \
-  -d "client_id=api-client" \
-  -d "client_secret=YOUR_CLIENT_SECRET"
-```
-
-Copy the returned `access_token`.
-
-### 2) Call the protected endpoint
-
-```bash
-curl -H "Authorization: Bearer YOUR_ACCESS_TOKEN" http://localhost:5201/secure
-```
-
-## Run unit tests
+## Testing
 
 ```bash
 dotnet test RefitKeycloak.slnx
 ```
 
-## Quick troubleshooting
+Docker must be running: one test starts a real Keycloak, imports the realm and checks that its token is accepted. The
+others cover missing, expired and forged tokens, tokens for another audience or realm, and failures of the external API.
 
-- Port already in use: stop the previous process running on port `5201`
-- `401` on `/secure`: validate `Authority`, `Audience`, `client_id`, and token
-- Swagger not opening: ensure the API is running and access `http://localhost:5201/`
+## Engineering decisions
 
+- **The audience is checked, so the realm needs an audience mapper.** By default Keycloak issues `aud: account`, and any
+  client of the realm could call the API if the check were turned off. The imported realm adds `api-client` to the token.
+- **Signing keys are only fetched over HTTPS**, except in Development. Over plain HTTP, someone on the network could
+  replace the keys and forge tokens.
+- **A failing dependency is not a 500.** The external API failing returns 502, and not answering in time returns 504, both
+  as Problem Details. The cause goes to the log and never to the response.
+- **Refit stays inside Infrastructure.** Callers see `IPostService` and one exception type, so changing the HTTP client
+  does not reach them.
+
+## Troubleshooting
+
+- **401 on `/secure`:** decode the token and compare `iss` with `Keycloak__Authority` and `aud` with `Keycloak__Audience`.
+- **The realm was not imported:** Keycloak only imports a realm that does not exist yet. Run `docker compose down` and
+  start it again.
+
+## License
+
+[MIT](LICENSE)
