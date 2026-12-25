@@ -4,3 +4,6 @@ obj/
 .idea/
 *.user
 *.suo
+
+*.log
+.env
