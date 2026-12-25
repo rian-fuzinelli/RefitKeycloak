@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore RefitKeycloak.slnx
+
+      - name: Format check
+        run: dotnet format RefitKeycloak.slnx --verify-no-changes --no-restore
+
+      - name: Build (warnings as errors)
+        run: dotnet build RefitKeycloak.slnx --no-restore -c Release
+
+      # Includes a test against a real Keycloak container.
+      - name: Test
+        run: dotnet test RefitKeycloak.slnx --no-build -c Release
